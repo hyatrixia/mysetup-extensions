@@ -1,0 +1,192 @@
+# =============================================================================
+# pipeline.yaml — generic Tekton pipeline, one copy per release branch.
+# The ONLY change a release branch makes to this file: the default of the
+# `context` param (context=<app_name>). Everything else stays identical.
+# =============================================================================
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: mfe-app-pipeline
+spec:
+  params:
+    - name: context
+      type: string
+      description: App name under apps/ to build & deploy (drives everything)
+      default: __APP_NAME__            # <- release branch sets this
+    - name: context-root
+      type: string
+      description: Tomcat context dir = URL path segment. ROOT for the shell, app name for remotes.
+      default: __APP_NAME__            # <- shell's release branch sets ROOT
+    - name: git-url
+      type: string
+    - name: git-revision
+      type: string
+      default: release/__APP_NAME__
+    - name: image-registry
+      type: string
+      default: registry.example.com/org
+    - name: deploy-namespace
+      type: string
+      default: mfe-dev
+    - name: sonar-host
+      type: string
+      default: https://sonarqube.example.com
+
+  workspaces:
+    - name: source
+    - name: npm-cache          # PVC — critical for hitting the <10 min target
+    - name: sonar-token        # secret
+    - name: registry-creds     # dockerconfig secret
+
+  tasks:
+    - name: clone
+      taskRef: { name: git-clone, kind: ClusterTask }
+      params:
+        - { name: url, value: $(params.git-url) }
+        - { name: revision, value: $(params.git-revision) }
+      workspaces: [{ name: output, workspace: source }]
+
+    - name: install
+      runAfter: [clone]
+      taskSpec:
+        workspaces: [{ name: source }, { name: npm-cache }]
+        steps:
+          - name: npm-ci
+            image: registry.example.com/base/node:22
+            workingDir: $(workspaces.source.path)
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+              npm config set cache $(workspaces.npm-cache.path)
+              npm ci --no-audit --no-fund
+      workspaces:
+        - { name: source, workspace: source }
+        - { name: npm-cache, workspace: npm-cache }
+
+    - name: lint-test
+      runAfter: [install]
+      taskSpec:
+        params: [{ name: context }]
+        workspaces: [{ name: source }]
+        steps:
+          - name: lint
+            image: registry.example.com/base/node:22
+            workingDir: $(workspaces.source.path)
+            script: npx nx lint $(params.context)
+          - name: jest
+            image: registry.example.com/base/node:22
+            workingDir: $(workspaces.source.path)
+            script: |
+              # Test the app AND every lib it depends on (source-built libs
+              # are part of this app's blast radius).
+              npx nx test $(params.context) --coverage --coverageReporters=lcov
+      params: [{ name: context, value: $(params.context) }]
+      workspaces: [{ name: source, workspace: source }]
+
+    - name: sonar-scan
+      runAfter: [lint-test]
+      taskSpec:
+        params: [{ name: context }, { name: sonar-host }]
+        workspaces: [{ name: source }, { name: sonar-token }]
+        steps:
+          - name: scan
+            image: registry.example.com/base/sonar-scanner-cli:latest
+            workingDir: $(workspaces.source.path)
+            script: |
+              sonar-scanner \
+                -Dsonar.host.url=$(params.sonar-host) \
+                -Dsonar.token=$(cat $(workspaces.sonar-token.path)/token) \
+                -Dsonar.projectKey=mfe-$(params.context) \
+                -Dsonar.sources=apps/$(params.context)/src,libs \
+                -Dsonar.tests=apps/$(params.context)/src \
+                -Dsonar.test.inclusions=**/*.spec.ts \
+                -Dsonar.javascript.lcov.reportPaths=coverage/apps/$(params.context)/lcov.info \
+                -Dsonar.qualitygate.wait=true
+      params:
+        - { name: context, value: $(params.context) }
+        - { name: sonar-host, value: $(params.sonar-host) }
+      workspaces:
+        - { name: source, workspace: source }
+        - { name: sonar-token, workspace: sonar-token }
+
+    - name: build-image
+      runAfter: [sonar-scan]
+      taskSpec:
+        params: [{ name: context }, { name: context-root }, { name: image-registry }]
+        workspaces: [{ name: source }, { name: registry-creds }]
+        results: [{ name: image }]
+        steps:
+          - name: nx-build
+            image: registry.example.com/base/node:22
+            workingDir: $(workspaces.source.path)
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+              # Single-stage enterprise image: build here so dist/ is in
+              # the docker build context.
+              if [ "$(params.context-root)" = "ROOT" ]; then BASE_HREF="/"; else BASE_HREF="/$(params.context-root)/"; fi
+              npx nx build $(params.context) --configuration=production --base-href=${BASE_HREF}
+          - name: buildah
+            image: registry.example.com/base/buildah:latest
+            workingDir: $(workspaces.source.path)
+            securityContext: { privileged: true }
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+              SHA=$(git rev-parse --short HEAD)
+              IMG=$(params.image-registry)/$(params.context):${SHA}
+              buildah bud \
+                --build-arg context_root=$(params.context-root) \
+                -f apps/$(params.context)/Dockerfile \
+                -t ${IMG} .
+              buildah push --authfile $(workspaces.registry-creds.path)/.dockerconfigjson ${IMG}
+              echo -n ${IMG} > $(results.image.path)
+      params:
+        - { name: context, value: $(params.context) }
+        - { name: context-root, value: $(params.context-root) }
+        - { name: image-registry, value: $(params.image-registry) }
+      workspaces:
+        - { name: source, workspace: source }
+        - { name: registry-creds, workspace: registry-creds }
+
+    - name: sbom
+      runAfter: [build-image]
+      taskSpec:
+        params: [{ name: image }]
+        workspaces: [{ name: source }]
+        steps:
+          - name: syft
+            image: registry.example.com/base/syft:latest
+            workingDir: $(workspaces.source.path)
+            script: |
+              # CycloneDX SBOM of the built image (OS layer + npm deps).
+              syft $(params.image) -o cyclonedx-json > sbom-$(params.image | tr '/:' '--').cdx.json
+              # TODO: push to Black Duck / artifact store per security team guidance
+      params: [{ name: image, value: $(tasks.build-image.results.image) }]
+      workspaces: [{ name: source, workspace: source }]
+
+    - name: deploy
+      runAfter: [sbom]
+      taskSpec:
+        params: [{ name: context }, { name: image }, { name: deploy-namespace }]
+        workspaces: [{ name: source }]
+        steps:
+          - name: helm-upgrade
+            image: registry.example.com/base/helm:3
+            workingDir: $(workspaces.source.path)
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+              TAG=${IMAGE##*:}
+              helm upgrade --install $(params.context) apps/$(params.context)/helm \
+                -f apps/$(params.context)/helm/values.yaml \
+                --set image.tag=${TAG} \
+                -n $(params.deploy-namespace) \
+                --atomic --timeout 5m
+            env:
+              - { name: IMAGE, value: $(params.image) }
+      params:
+        - { name: context, value: $(params.context) }
+        - { name: image, value: $(tasks.build-image.results.image) }
+        - { name: deploy-namespace, value: $(params.deploy-namespace) }
+      workspaces: [{ name: source, workspace: source }]

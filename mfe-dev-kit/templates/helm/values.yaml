@@ -1,0 +1,51 @@
+# =============================================================================
+# values.yaml — the ONLY helm file (besides Chart.yaml) that differs per app.
+# Everything referenced here is consumed by the shared templates/ (identical
+# across all apps — see docs/manifesto.md R5).
+# =============================================================================
+app:
+  name: __APP_NAME__
+  # host | remote — hosts additionally get the federation manifest ConfigMap
+  role: remote
+
+image:
+  repository: registry.example.com/org/__APP_NAME__
+  tag: ""            # set by pipeline to the git SHA
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits:   { cpu: 250m, memory: 256Mi }
+
+service:
+  port: 8080
+
+# Same-origin path-based routing: host is IDENTICAL for every app in an
+# environment; only path differs (single segment = app name; shell owns /).
+# TLS settings must be identical across all routes sharing the host.
+# path must match the pipeline's context-root param ("/" <-> ROOT,
+# "/__APP_NAME__" <-> __APP_NAME__).
+route:
+  enabled: true
+  host: myapp-dev.apps.cluster.example.com   # SAME for all apps in this env
+  path: /__APP_NAME__                        # shell: "/"
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+
+# Pod serves under its context root, so probe path includes it.
+# shell: /index.html — remotes: /<app>/index.html
+probes:
+  path: /__APP_NAME__/index.html
+
+# Runtime app configuration served as /assets/env-config.json (ConfigMap).
+envConfig:
+  apiBaseUrl: /api          # backend shares the origin (own Route at /api)
+
+# HOST ONLY (role: host): rendered into a ConfigMap mounted over the baked
+# federation.manifest.json. Same origin => RELATIVE paths, no CORS.
+federationManifest: {}
+#  orders:   /orders/remoteEntry.json
+#  payments: /payments/remoteEntry.json

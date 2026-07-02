@@ -1,0 +1,4 @@
+{
+  "__comment": "Local-dev manifest: each remote's dev server has its own port (shell 20000, remotes 20001+). Deployed, this file is overridden by the shell chart's ConfigMap with same-origin RELATIVE paths, e.g. \"/orders/remoteEntry.json\" — never bake environment URLs into the image.",
+  "orders": "http://localhost:20001/remoteEntry.json"
+}

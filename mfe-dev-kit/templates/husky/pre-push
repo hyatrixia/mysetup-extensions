@@ -1,0 +1,3 @@
+
+# Heavier gate before code leaves the machine: test the blast radius.
+npx nx affected -t test --base=origin/main

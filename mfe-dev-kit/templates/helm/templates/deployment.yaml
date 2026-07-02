@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mfe.name" . }}
+  labels: {{- include "mfe.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels: {{- include "mfe.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "mfe.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/env-config: {{ toYaml .Values.envConfig | sha256sum }}
+        {{- if eq .Values.app.role "host" }}
+        checksum/federation-manifest: {{ toYaml .Values.federationManifest | sha256sum }}
+        {{- end }}
+    spec:
+      containers:
+        - name: {{ include "mfe.name" . }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.service.port }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          readinessProbe:
+            httpGet: { path: {{ .Values.probes.path }}, port: {{ .Values.service.port }} }
+            initialDelaySeconds: 10
+          livenessProbe:
+            httpGet: { path: {{ .Values.probes.path }}, port: {{ .Values.service.port }} }
+            initialDelaySeconds: 30
+          volumeMounts:
+            - name: env-config
+              mountPath: /usr/local/tomcat/webapps/ROOT/assets/env-config.json
+              subPath: env-config.json
+            {{- if eq .Values.app.role "host" }}
+            - name: federation-manifest
+              mountPath: /usr/local/tomcat/webapps/ROOT/assets/federation.manifest.json
+              subPath: federation.manifest.json
+            {{- end }}
+      volumes:
+        - name: env-config
+          configMap: { name: {{ include "mfe.name" . }}-env-config }
+        {{- if eq .Values.app.role "host" }}
+        - name: federation-manifest
+          configMap: { name: {{ include "mfe.name" . }}-federation-manifest }
+        {{- end }}

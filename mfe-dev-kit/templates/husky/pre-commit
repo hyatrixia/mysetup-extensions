@@ -1,0 +1,4 @@
+
+# Fast gate: format staged files + lint only what changed.
+npx lint-staged
+npx nx affected -t lint --base=HEAD --exclude='*,!tag:type:*'

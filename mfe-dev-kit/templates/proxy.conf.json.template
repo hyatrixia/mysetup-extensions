@@ -1,0 +1,10 @@
+{
+  "//": "apps/shell/proxy.conf.json — wire into the serve target: options.proxyConfig",
+  "/api": {
+    "target": "http://localhost:8081",
+    "secure": false,
+    "changeOrigin": true,
+    "logLevel": "debug"
+  },
+  "//alt": "To develop the frontend against the deployed DEV backend instead of a local Spring Boot, change target to https://<your-dev-route>/ and keep changeOrigin: true. No code changes needed - apiBaseUrl stays '/api'."
+}

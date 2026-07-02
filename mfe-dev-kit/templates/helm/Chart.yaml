@@ -1,0 +1,7 @@
+apiVersion: v2
+# ONLY per-app fields in this file: name, description, version, appVersion.
+name: __APP_NAME__
+description: Micro frontend app __APP_NAME__
+type: application
+version: 0.1.0        # chart version — bump on release branch per release
+appVersion: "0.1.0"   # app version — bump on release branch per release

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- OPTIONAL — only needed if the team chooses PATH-BASED Angular routing.
+     With hash-based routing (current default assumption), refresh always
+     hits index.html and NO SPA fallback is needed: skip these files.
+     If adopted: copy context.xml + rewrite.config into the webapp
+     (META-INF/ and WEB-INF/) via an extra COPY in the app Dockerfile. -->
+<Context>
+  <Valve className="org.apache.catalina.valves.rewrite.RewriteValve" />
+</Context>

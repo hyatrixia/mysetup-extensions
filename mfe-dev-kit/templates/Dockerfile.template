@@ -1,0 +1,26 @@
+# =============================================================================
+# App Dockerfile — enterprise base image pattern (single stage).
+# The pipeline runs `nx build <app>` BEFORE docker build, so dist/ is
+# already in the build context. Per manifesto R5 this file is identical
+# across apps except the hardcoded <app-name> in the COPY line.
+#
+# context_root comes from <root>/pipeline.yaml (per release branch):
+#   shell  -> ROOT          (serves at /)
+#   remote -> <app-name>    (serves at /<app-name>, single segment, no '#')
+# =============================================================================
+FROM <enterprise-base-image-path>
+
+ARG context_root
+
+USER root
+
+COPY dist/apps/<app-name>/browser $CATALINA_HOME/webapps/${context_root}
+
+# MIME for .mjs (ES modules) — enterprise base may already do this; keep
+# idempotent. Native Federation also fetches remoteEntry.json: .json is
+# already application/json in Tomcat defaults.
+RUN sed -i '/<\/web-app>/i\
+<mime-mapping>\
+<extension>mjs</extension>\
+<mime-type>text/javascript</mime-type>\
+</mime-mapping>' $CATALINA_HOME/conf/web.xml

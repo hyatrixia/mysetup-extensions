@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mfe.name" . }}-env-config
+  labels: {{- include "mfe.labels" . | nindent 4 }}
+data:
+  env-config.json: |
+    {{ .Values.envConfig | toJson }}
+{{- if eq .Values.app.role "host" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "mfe.name" . }}-federation-manifest
+  labels: {{- include "mfe.labels" . | nindent 4 }}
+data:
+  federation.manifest.json: |
+    {{ .Values.federationManifest | toJson }}
+{{- end }}

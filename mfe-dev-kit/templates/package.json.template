@@ -1,0 +1,72 @@
+{
+  "name": "@org/mfe-workspace",
+  "version": "0.0.0",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "prepare": "husky",
+
+    "start": "nx serve shell",
+    "start:shell": "nx serve shell",
+    "start:orders": "nx serve orders",
+    "start:payments": "nx serve payments",
+    "start:all": "nx run-many -t serve --projects=shell,orders,payments --parallel=10",
+    "start:with": "nx run-many -t serve --parallel=10 --projects",
+
+    "test": "nx run-many -t test",
+    "test:affected": "nx affected -t test",
+    "test:ci": "nx run-many -t test --coverage --coverageReporters=lcov",
+
+    "build": "nx run-many -t build --configuration=production",
+    "build:affected": "nx affected -t build --configuration=production",
+
+    "lint": "nx run-many -t lint",
+    "lint:affected": "nx affected -t lint",
+    "format": "nx format:write",
+    "format:check": "nx format:check",
+
+    "graph": "nx graph"
+  },
+  "dependencies": {
+    "@angular/animations": "~20.3.0",
+    "@angular/common": "~20.3.0",
+    "@angular/compiler": "~20.3.0",
+    "@angular/core": "~20.3.0",
+    "@angular/forms": "~20.3.0",
+    "@angular/platform-browser": "~20.3.0",
+    "@angular/router": "~20.3.0",
+    "@angular-architects/native-federation": "~20.1.0",
+    "es-module-shims": "^1.10.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.8.0",
+    "zone.js": "~0.15.0"
+  },
+  "devDependencies": {
+    "@angular/build": "~20.3.0",
+    "@angular/cli": "~20.3.0",
+    "@angular/compiler-cli": "~20.3.0",
+    "@angular/language-service": "~20.3.0",
+    "@nx/angular": "~21.6.0",
+    "@nx/eslint": "~21.6.0",
+    "@nx/eslint-plugin": "~21.6.0",
+    "@nx/jest": "~21.6.0",
+    "@nx/js": "~21.6.0",
+    "@nx/workspace": "~21.6.0",
+    "nx": "~21.6.0",
+    "angular-eslint": "~20.3.0",
+    "eslint": "^9.30.0",
+    "typescript-eslint": "^8.35.0",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
+    "jest-preset-angular": "~14.6.0",
+    "@types/jest": "^29.5.0",
+    "@types/node": "^22.0.0",
+    "typescript": "~5.8.0",
+    "prettier": "^3.5.0",
+    "husky": "^9.1.0",
+    "lint-staged": "^16.0.0"
+  },
+  "lint-staged": {
+    "*.{ts,html,scss,css,json,md,yaml,yml}": ["prettier --write"]
+  }
+}

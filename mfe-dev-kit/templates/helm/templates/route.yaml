@@ -1,0 +1,23 @@
+{{- if .Values.route.enabled }}
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ include "mfe.name" . }}
+  labels: {{- include "mfe.labels" . | nindent 4 }}
+spec:
+  # Same-origin, path-based routing: every app uses the SAME host and a
+  # unique single-segment path. The pod answers directly under that path
+  # (Tomcat context_root = path segment), so no rewrite annotation needed.
+  host: {{ .Values.route.host }}
+  {{- if ne .Values.route.path "/" }}
+  path: {{ .Values.route.path }}
+  {{- end }}
+  to:
+    kind: Service
+    name: {{ include "mfe.name" . }}
+  port:
+    targetPort: http
+  tls:
+    termination: {{ .Values.route.tls.termination }}
+    insecureEdgeTerminationPolicy: {{ .Values.route.tls.insecureEdgeTerminationPolicy }}
+{{- end }}
