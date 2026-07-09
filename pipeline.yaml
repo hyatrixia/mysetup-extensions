@@ -1,0 +1,128 @@
+# =============================================================================
+# pipeline.yaml  —  ROOT of the repository  (Tekton)
+# =============================================================================
+#
+# One parameterized Tekton Pipeline shared by ALL apps (host-app + every remote).
+# Lives at the repo root. Never copy this file into a project subfolder.
+#
+# How it works:
+#   - Tekton triggers are org-managed. A git push to a release/* branch
+#     automatically fires a PipelineRun — no manual trigger setup required.
+#   - The pipeline builds the app and pushes the Docker image.
+#   - On success, Harness picks up the new image tag and deploys (release branches only).
+#
+# Parameters — supplied by the org trigger per branch:
+#   APP_NAME      host-app | meetings | reporting | admin | <future-remote>
+#   CONTEXT_ROOT  ROOT (host-app) | <name>/remote (remotes)
+#   BUILD_SCRIPT  build:host-app | build:meetings | build:reporting | build:admin | …
+#   GIT_REPO      git clone URL
+#   GIT_REVISION  commit SHA that triggered the pipeline run
+#   IMAGE_TAG     Docker image tag — defaults to git SHA
+#
+# ⚠  Developer note on shared libs (libs/):
+#   Libs live on main. The pipeline does NOT auto-merge main into release branches.
+#   Before pushing to a release branch, ensure your branch has the lib version
+#   you intend to ship. Merge or rebase from main manually when needed.
+# =============================================================================
+
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: mfe-build-deploy
+  namespace: your-namespace        # ← set your OpenShift namespace
+spec:
+  params:
+    - name: APP_NAME
+      type: string
+      description: "App to build: host-app | meetings | reporting | admin | <remote-name>"
+    - name: CONTEXT_ROOT
+      type: string
+      description: "Tomcat context root — ROOT for host-app, <name>/remote for remotes"
+    - name: BUILD_SCRIPT
+      type: string
+      description: "npm script — build:host-app | build:meetings | build:reporting | …"
+    - name: GIT_REPO
+      type: string
+      description: "Git repository URL"
+    - name: GIT_REVISION
+      type: string
+      description: "Git commit SHA"
+    - name: IMAGE_TAG
+      type: string
+      description: "Docker image tag (defaults to git SHA)"
+      default: "$(params.GIT_REVISION)"
+
+  workspaces:
+    - name: source
+      description: "Shared workspace — cloned source lives here for all tasks"
+
+  tasks:
+
+    # ── Step 1: Clone ──────────────────────────────────────────────────────────
+    - name: clone
+      taskRef:
+        name: git-clone
+        kind: ClusterTask
+      params:
+        - name: url
+          value: $(params.GIT_REPO)
+        - name: revision
+          value: $(params.GIT_REVISION)
+      workspaces:
+        - name: output
+          workspace: source
+
+    # ── Step 2: Install dependencies ──────────────────────────────────────────
+    - name: npm-install
+      runAfter: [clone]
+      taskSpec:
+        workspaces:
+          - name: source
+        steps:
+          - name: install
+            image: node:22-alpine
+            workingDir: $(workspaces.source.path)
+            script: npm ci --prefer-offline
+      workspaces:
+        - name: source
+          workspace: source
+
+    # ── Step 3: Build Angular app ─────────────────────────────────────────────
+    - name: ng-build
+      runAfter: [npm-install]
+      taskSpec:
+        params:
+          - name: BUILD_SCRIPT
+        workspaces:
+          - name: source
+        steps:
+          - name: build
+            image: node:22-alpine
+            workingDir: $(workspaces.source.path)
+            script: npm run $(params.BUILD_SCRIPT)
+      params:
+        - name: BUILD_SCRIPT
+          value: $(params.BUILD_SCRIPT)
+      workspaces:
+        - name: source
+          workspace: source
+
+    # ── Step 4: Build and push Docker image ───────────────────────────────────
+    # After this step succeeds, Harness detects the new image tag and deploys.
+    - name: docker-build-push
+      runAfter: [ng-build]
+      taskRef:
+        name: buildah
+        kind: ClusterTask
+      params:
+        - name: IMAGE
+          value: "enterprise-registry.internal/myorg/$(params.APP_NAME):$(params.IMAGE_TAG)"
+        - name: DOCKERFILE
+          value: "projects/$(params.APP_NAME)/Dockerfile"
+        - name: CONTEXT
+          value: "."
+        - name: BUILD_EXTRA_ARGS
+          value: "--build-arg CONTEXT_ROOT=$(params.CONTEXT_ROOT)"
+      workspaces:
+        - name: source
+          workspace: source
